@@ -101,7 +101,7 @@ class Jarvis:
             time.sleep(min(self.config.hud_seconds, 6))
             self._emit("sig_hide")
         except Exception as e:
-            print(f"[babygirl] turn failed: {e}")
+            print(f"[auratron] turn failed: {e}")
             self._emit("sig_card", "Error", str(e))
         finally:
             self.awake = False
@@ -110,7 +110,7 @@ class Jarvis:
     def sleep(self):
         self.speaker.stop()
         self._emit("sig_hide")
-        print("[babygirl] sleeping (double-clap to wake)")
+        print("[auratron] sleeping (double-clap to wake)")
 
     # -- mic loop ------------------------------------------------------------
     def mic_loop(self):
@@ -118,7 +118,7 @@ class Jarvis:
         import sounddevice as sd
 
         # 2s room-tone calibration for the clap threshold.
-        print("[babygirl] calibrating room tone, stay quiet 2s...")
+        print("[auratron] calibrating room tone, stay quiet 2s...")
         ambient = []
         with sd.InputStream(samplerate=16000, channels=1,
                             dtype="float32") as stream:
@@ -126,7 +126,7 @@ class Jarvis:
                 data, _ = stream.read(800)
                 ambient.append(float(abs(data).max()))
         threshold = self.detector.calibrate(ambient)
-        print(f"[babygirl] clap threshold {threshold:.2f}. "
+        print(f"[auratron] clap threshold {threshold:.2f}. "
               "Double-clap to wake, triple-clap to sleep.")
 
         def callback(indata, _frames, _time, _status):
@@ -191,7 +191,7 @@ class Jarvis:
         quit_.triggered.connect(app.quit)
         menu.addActions([wake, sleep, quit_])
         tray.setContextMenu(menu)
-        tray.setToolTip("babygirl — double-clap to wake")
+        tray.setToolTip("Sara (Auratron) — double-clap to wake")
         tray.show()
 
         threading.Thread(target=self._mic_loop_safe, daemon=True).start()
@@ -222,14 +222,37 @@ class Jarvis:
         try:
             self.mic_loop()
         except Exception as e:
-            print(f"[babygirl] mic unavailable ({e}). "
+            print(f"[auratron] mic unavailable ({e}). "
                   "Use tray > Wake; check mic permission in Windows "
                   "Settings > Privacy > Microphone.")
             self._emit("sig_show", "Mic unavailable")
             self._emit_card("Microphone", str(e))
 
 
+def _acquire_single_instance() -> bool:
+    """One Auratron only - a second launch must not add a second voice."""
+    import os
+    from .config import ROOT
+    lock = ROOT / ".auratron.lock"
+    try:
+        if lock.exists():
+            pid = int(lock.read_text().strip() or 0)
+            if pid and pid != os.getpid():
+                try:
+                    os.kill(pid, 0)
+                    return False  # already running
+                except OSError:
+                    pass  # stale lock
+        lock.write_text(str(os.getpid()))
+        return True
+    except Exception:
+        return True  # never block launch on lock trouble
+
+
 def main() -> int:
+    if not _acquire_single_instance():
+        print("[auratron] already running - not starting a second copy.")
+        return 0
     return Jarvis(Config.load()).run()
 
 

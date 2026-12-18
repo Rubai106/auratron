@@ -150,4 +150,4 @@ class Speaker:
             engine.runAndWait()
             engine.stop()
         except Exception:
-            print(f"[babygirl] {text}")  # last resort: console
+            print(f"[auratron] {text}")  # last resort: console

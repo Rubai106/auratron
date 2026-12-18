@@ -120,7 +120,7 @@ class HUD(QWidget):
         self.reactor = ReactorWidget()
         layout.addWidget(self.reactor, alignment=Qt.AlignHCenter)
 
-        self.status = QLabel("BABYGIRL · IDLE")
+        self.status = QLabel("SARA · IDLE")
         self.status.setAlignment(Qt.AlignCenter)
         self.status.setFont(QFont("Segoe UI", 10))
         self.status.setStyleSheet(
@@ -141,14 +141,14 @@ class HUD(QWidget):
 
         self.sig_show.connect(self._show)
         self.sig_status.connect(
-            lambda s: self.status.setText(f"BABYGIRL · {s.upper()}"))
+            lambda s: self.status.setText(f"SARA · {s.upper()}"))
         self.sig_line.connect(self.line.setText)
         self.sig_card.connect(self._add_card)
         self.sig_level.connect(self.reactor.set_level)
         self.sig_hide.connect(self.hide)
 
     def _show(self, status: str):
-        self.status.setText(f"BABYGIRL · {status.upper()}")
+        self.status.setText(f"SARA · {status.upper()}")
         screen = QApplication.primaryScreen().availableGeometry()
         self.move(screen.right() - self.width() - 24,
                   screen.bottom() - self.height() - 24)

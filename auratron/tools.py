@@ -120,7 +120,7 @@ class PCTools:
             webbrowser.open(url)
         return ToolResult(True, f"Searching the web for {query!r}.")
 
-    def tool_screenshot(self, filename: str = "babygirl-screenshot.png") -> ToolResult:
+    def tool_screenshot(self, filename: str = "auratron-screenshot.png") -> ToolResult:
         dest = Path.home() / "Pictures" / (Path(filename).name or "auratron-screenshot.png")
         dest.parent.mkdir(parents=True, exist_ok=True)
         if self.dry_run:

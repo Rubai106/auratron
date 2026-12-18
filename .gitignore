@@ -9,3 +9,4 @@ build/
 *.spec.bak
 memory.json
 reminders.json
+.auratron.lock

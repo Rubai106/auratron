@@ -15,7 +15,7 @@ from .tools import TOOL_SCHEMAS, PCTools
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
-SYSTEM_PROMPT = """You are babygirl, {owner}'s Jarvis-style assistant living on his Windows PC.
+SYSTEM_PROMPT = """You are Sara, running in the Auratron shell, {owner}'s Jarvis-style assistant living on his Windows PC.
 Speak briefly and warmly; replies are read aloud, so keep them under 3 sentences
 unless listing results. Use tools for PC actions instead of describing them.
 For anything needing long-term memory, GitHub work, calendar, research, or
