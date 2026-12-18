@@ -53,17 +53,44 @@ never in this repo or `config.json`.
 1. Install **Python 3.11+** from python.org (tick "Add to PATH").
 2. Get a free Groq key at **console.groq.com** (you already have one).
 3. In this folder, double-click **`install.bat`** (creates `.venv`,
-   installs dependencies, creates `config.json`).
-4. Set your key, then **close that terminal completely** (`setx` only
-   applies to terminals opened after it):
+   installs dependencies, creates `config.json`, and puts an
+   **Auratron icon on your Desktop** + Start Menu).
+4. Set your key once, then **close that terminal completely** (`setx`
+   only applies to terminals opened after it):
    ```
    setx GROQ_API_KEY "your-key-here"
    ```
 5. Allow mic access: Windows Settings → Privacy → Microphone → on.
-6. Double-click **`run.bat`**. Stay quiet 2s for calibration, then
-   **double-clap** and say e.g. *"open VS Code"*, *"search my files for
-   duemate"*, *"take a screenshot"*, *"pause the music"*, or *"ask Muse
-   to check DueMate CI"* (handoff).
+6. Double-click the **Auratron icon on your Desktop**. Stay quiet 2s
+   for calibration, then **double-clap** and say e.g. *"open VS Code"*,
+   *"search my files for duemate"*, *"take a screenshot"*, *"pause the
+   music"*, or *"ask Muse to check DueMate CI"* (handoff).
+
+## Use it like software
+
+After the one-time setup above, Auratron is just an app — **no VS Code,
+no terminal, ever**:
+
+- **Start her:** double-click the **Auratron** icon on your Desktop (or
+  Start Menu). No black console window — she lives in the system tray,
+  HUD appears when you double-clap. Triple-clap puts her to sleep;
+  tray icon → Quit closes her fully.
+- **Wake with your PC:** double-click **`enable_startup.bat`** once and
+  she starts automatically every time Windows boots. Undo anytime with
+  **`disable_startup.bat`**.
+- **Forgot the shortcut?** Double-click **`Auratron.bat`** in this
+  folder, or re-run `create_shortcut.ps1`.
+- **Something wrong?** If she's not installed or the Groq key is
+  missing, you get a friendly popup saying exactly what to do — not a
+  silent failure.
+- **Update:** `git pull` in this folder, then double-click the icon.
+- **Uninstall:** delete this folder, the Desktop/Start Menu shortcuts,
+  and run `disable_startup.bat` first if you enabled startup. Nothing
+  else is left behind.
+- **Want a single .exe?** Optional: double-click **`build_exe.bat`**
+  (PyInstaller, `auratron.spec`). First build takes minutes and
+  `dist\Auratron.exe` is large (~100–200 MB). You don't need it — the
+  shortcut already behaves like software.
 
 Default brain model is `openai/gpt-oss-120b` (the old
 `llama-3.3-70b-versatile` left Groq's free tier in Aug 2026); ears are

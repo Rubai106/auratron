@@ -1,7 +1,4 @@
 @echo off
-REM Auratron - run
+REM Auratron - run (kept for habit; same as double-clicking the Desktop icon).
 cd /d %~dp0
-if not exist .venv\Scripts\activate.bat (echo Not installed yet - run install.bat first. & pause & exit /b 1)
-call .venv\Scripts\activate.bat
-python -m auratron
-pause
+call "%~dp0Auratron.bat"
