@@ -279,14 +279,15 @@ def _acquire_single_instance() -> bool:
 
 
 def main() -> int:
-    try:  # pythonw has no console: keep a log so failures are visible
-        from .config import ROOT
-        import sys as _sys
-        _log = open(ROOT / "auratron.log", "a", encoding="utf-8", buffering=1)
-        _sys.stdout = _log
-        _sys.stderr = _log
-    except Exception:
-        pass
+    import sys as _sys
+    if _sys.stdout is None or "pythonw" in _sys.executable.lower():
+        try:  # hidden launch: log to file so failures are visible
+            from .config import ROOT
+            _log = open(ROOT / "auratron.log", "a", encoding="utf-8", buffering=1)
+            _sys.stdout = _log
+            _sys.stderr = _log
+        except Exception:
+            pass
     if not _acquire_single_instance():
         print("[auratron] already running - not starting a second copy.")
         return 0
