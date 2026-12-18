@@ -125,9 +125,14 @@ def test_e2e_clap_to_spoken_reply():
         # Stage 2-5: fake record, mocked Whisper, brain+tools, TTS captured
         orig_rec, orig_tr = app_mod.record_until_silence, app_mod.transcribe
         app_mod.record_until_silence = lambda level_cb=None: fake_wav()
-        app_mod.transcribe = lambda cfg, wav: transcribe(
-            cfg, wav, poster=lambda *a, **k: FakeResp(
+        _calls = {"n": 0}
+        def _tr(cfg, wav):
+            _calls["n"] += 1
+            if _calls["n"] > 1:
+                return ""  # silence ends continuous conversation
+            return transcribe(cfg, wav, poster=lambda *a, **k: FakeResp(
                 200, {"text": "find my pitch deck"}))
+        app_mod.transcribe = _tr
         try:
             j.converse()
         finally:

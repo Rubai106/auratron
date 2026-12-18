@@ -82,24 +82,32 @@ class Jarvis:
                 self.speaker.speak(f"Yes, {self.config.owner_name}?")
             finally:
                 self.detector.set_speaking(False)
-            wav = record_until_silence(
-                level_cb=lambda lvl: self._emit("sig_level", lvl))
-            self._emit("sig_status", "Thinking")
-            text = transcribe(self.config, wav)
-            print(f"[auratron] heard: {text!r}", flush=True)
-            if not text:
-                self.speaker.speak("I didn't catch that.")
-                return
-            self._emit("sig_line", f'"{text}"')
-            reply = self.brain.ask(text)
-            print(f"[auratron] reply: {reply!r}", flush=True)
-            self._emit("sig_status", "Speaking")
-            self._emit("sig_line", reply)
-            self.detector.set_speaking(True)
-            try:
-                self.speaker.speak(reply)
-            finally:
-                self.detector.set_speaking(False)
+            for turn in range(12):  # continuous conversation, no re-clap
+                self._emit("sig_status", "Listening")
+                wav = record_until_silence(
+                    level_cb=lambda lvl: self._emit("sig_level", lvl))
+                self._emit("sig_status", "Thinking")
+                text = transcribe(self.config, wav)
+                print(f"[auratron] heard: {text!r}", flush=True)
+                if not text:
+                    if turn == 0:
+                        self.speaker.speak("I didn't catch that.")
+                    break  # silence = conversation over, back to clap wake
+                if text.strip().lower().rstrip(".!") in (
+                        "sleep", "stop", "go to sleep", "that's all",
+                        "thats all", "bye", "goodbye"):
+                    self.speaker.speak("Okay, going quiet.")
+                    break
+                self._emit("sig_line", f'"{text}"')
+                reply = self.brain.ask(text)
+                print(f"[auratron] reply: {reply!r}", flush=True)
+                self._emit("sig_status", "Speaking")
+                self._emit("sig_line", reply)
+                self.detector.set_speaking(True)
+                try:
+                    self.speaker.speak(reply)
+                finally:
+                    self.detector.set_speaking(False)
             # Hide later without blocking the next wake.
             threading.Timer(self.config.hud_seconds,
                             lambda: self._emit("sig_hide")).start()
