@@ -95,13 +95,38 @@ class PCTools:
             return ToolResult(False, f"{name} failed: {e}")
 
     # -- reversible actions ----------------------------------------------
+    def _discover_apps(self) -> dict[str, Path]:
+        """Every installed app with a Start Menu / Desktop shortcut."""
+        roots = [
+            Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs",
+            Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Microsoft/Windows/Start Menu/Programs",
+            Path.home() / "Desktop",
+            Path(os.environ.get("PUBLIC", r"C:\Users\Public")) / "Desktop",
+        ]
+        found: dict[str, Path] = {}
+        for root in roots:
+            try:
+                for lnk in root.rglob("*.lnk"):
+                    found.setdefault(lnk.stem.strip().lower(), lnk)
+            except Exception:
+                continue
+        return found
+
     def tool_open_app(self, name: str) -> ToolResult:
         key = APP_ALIASES.get(name.strip().lower(), name.strip().lower())
         target = KNOWN_APPS.get(key)
         if target is None:
+            # Any installed app by name (Start Menu discovery), fuzzy match.
             # Never launch arbitrary paths the model invents.
-            return ToolResult(False, f"I don't know an app called {name!r}. "
-                              f"Known: {', '.join(sorted(KNOWN_APPS))}")
+            apps = self._discover_apps()
+            hit = apps.get(key) or next(
+                (v for k, v in apps.items() if key in k or k in key), None)
+            if hit is None:
+                return ToolResult(False, f"I couldn't find an installed app "
+                                  f"called {name!r}.")
+            if not self.dry_run:
+                self.opener(str(hit))
+            return ToolResult(True, f"Opened {hit.stem}.")
         if not self.dry_run:
             if target.startswith("ms-"):
                 self.opener(target)
@@ -346,7 +371,7 @@ class PCTools:
 # OpenAI-style tool schemas for the brain.
 TOOL_SCHEMAS = [
     {"type": "function", "function": {
-        "name": "open_app", "description": "Open a known app by name",
+        "name": "open_app", "description": "Open any installed app by name (browser, chrome, vscode, spotify, or any Start Menu app)",
         "parameters": {"type": "object", "properties": {
             "name": {"type": "string"}}, "required": ["name"]}}},
     {"type": "function", "function": {
