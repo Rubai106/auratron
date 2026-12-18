@@ -33,6 +33,17 @@ KNOWN_APPS = {
     "paint": "mspaint.exe",
     "settings": "ms-settings:",
 }
+APP_ALIASES = {
+    "browser": "chrome", "google chrome": "chrome", "google": "chrome",
+    "vs code": "vscode", "visual studio code": "vscode",
+    "file explorer": "explorer", "files": "explorer",
+    "calc": "calculator", "windows terminal": "terminal",
+    "microsoft edge": "edge",
+}
+CHROME_PATHS = [
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+]
 
 # Allowlisted commands: name -> argv. Arguments from the model are never
 # spliced into these; parameterised ones validate their single argument.
@@ -85,7 +96,7 @@ class PCTools:
 
     # -- reversible actions ----------------------------------------------
     def tool_open_app(self, name: str) -> ToolResult:
-        key = name.strip().lower()
+        key = APP_ALIASES.get(name.strip().lower(), name.strip().lower())
         target = KNOWN_APPS.get(key)
         if target is None:
             # Never launch arbitrary paths the model invents.
@@ -94,6 +105,10 @@ class PCTools:
         if not self.dry_run:
             if target.startswith("ms-"):
                 self.opener(target)
+            elif key == "chrome":
+                exe = next((c for c in CHROME_PATHS if Path(c).exists()),
+                           "chrome.exe")
+                subprocess.Popen([exe], shell=False)
             else:
                 subprocess.Popen([target], shell=False)
         return ToolResult(True, f"Opened {name}.")
