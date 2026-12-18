@@ -44,6 +44,8 @@ def record_until_silence(max_s: float = 12.0, silence_s: float = 1.2,
                 quiet_for += 0.05
                 if quiet_for >= silence_s:
                     break
+            elif elapsed >= 6.0:
+                break  # nobody spoke; don't record 12s of silence
     audio = np.concatenate(frames) if frames else np.zeros(0, dtype="float32")
     pcm = (audio.clip(-1, 1) * 32767).astype("<i2")
     buf = io.BytesIO()
@@ -65,8 +67,13 @@ def transcribe(config: Config, wav_bytes: bytes) -> str:
         files={"file": ("command.wav", wav_bytes, "audio/wav")},
         data={"model": config.whisper_model},
         timeout=60)
-    resp.raise_for_status()
-    return resp.json().get("text", "").strip()
+    if resp.status_code != 200:
+        print(f"[auratron] transcription failed: HTTP {resp.status_code}")
+        return ""
+    try:
+        return resp.json().get("text", "").strip()
+    except Exception:
+        return ""
 
 
 class Speaker:
@@ -87,6 +94,8 @@ class Speaker:
             pass
 
     def speak(self, text: str) -> None:
+        if not text.strip():
+            return
         self._stop.clear()
         self.speaking = True
         try:
@@ -112,7 +121,10 @@ class Speaker:
                 return buf.getvalue()
 
             mp3 = asyncio.run(synth())
-            pygame.mixer.init()
+            if self._stop.is_set() or not mp3:
+                return True  # barged-in during synthesis; don't start talking
+            if not pygame.mixer.get_init():
+                pygame.mixer.init()
             pygame.mixer.music.load(io.BytesIO(mp3))
             pygame.mixer.music.play()
             while pygame.mixer.music.get_busy() and not self._stop.is_set():
@@ -127,5 +139,6 @@ class Speaker:
             engine = pyttsx3.init()
             engine.say(text)
             engine.runAndWait()
+            engine.stop()
         except Exception:
             print(f"[babygirl] {text}")  # last resort: console

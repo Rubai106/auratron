@@ -85,12 +85,9 @@ class PCTools:
         key = name.strip().lower()
         target = KNOWN_APPS.get(key)
         if target is None:
-            p = Path(name)
-            if p.suffix.lower() in {".exe", ".lnk"} and p.exists():
-                target = str(p)
-            else:
-                return ToolResult(False, f"I don't know an app called {name!r}. "
-                                  f"Known: {', '.join(sorted(KNOWN_APPS))}")
+            # Never launch arbitrary paths the model invents.
+            return ToolResult(False, f"I don't know an app called {name!r}. "
+                              f"Known: {', '.join(sorted(KNOWN_APPS))}")
         if not self.dry_run:
             if target.startswith("ms-"):
                 self.opener(target)
@@ -121,7 +118,8 @@ class PCTools:
         return ToolResult(True, f"Searching the web for {query!r}.")
 
     def tool_screenshot(self, filename: str = "babygirl-screenshot.png") -> ToolResult:
-        dest = Path.home() / "Pictures" / Path(filename).name
+        dest = Path.home() / "Pictures" / (Path(filename).name or "auratron-screenshot.png")
+        dest.parent.mkdir(parents=True, exist_ok=True)
         if self.dry_run:
             return ToolResult(True, f"Would save screenshot to {dest}.")
         try:
@@ -160,6 +158,9 @@ class PCTools:
         return ToolResult(proc.returncode == 0, out[:2000] or "(no output)")
 
     def tool_search_files(self, query: str, limit: int = 15) -> ToolResult:
+        if not query.strip():
+            return ToolResult(False, "Empty search query.")
+        limit = min(max(int(limit), 1), 50)
         q = query.lower()
         hits: list[str] = []
         skip = {"appdata", "$recycle.bin", "node_modules", ".git",
@@ -168,7 +169,10 @@ class PCTools:
             for dirpath, dirnames, filenames in os.walk(root):
                 dirnames[:] = [d for d in dirnames
                                if d.lower() not in skip and not d.startswith(".")]
-                depth = Path(dirpath).relative_to(root).parts
+                try:
+                    depth = Path(dirpath).relative_to(root).parts
+                except ValueError:
+                    depth = ()
                 if len(depth) > 6:
                     dirnames[:] = []
                     continue
@@ -210,8 +214,12 @@ class PCTools:
                 or "/" in image_name:
             return ToolResult(False, "Give a plain image name like notepad.exe")
         if not self.dry_run:
-            self.runner(["taskkill", "/IM", image_name], capture_output=True,
-                        text=True, timeout=15, shell=False)
+            proc = self.runner(["taskkill", "/IM", image_name],
+                               capture_output=True, text=True, timeout=15,
+                               shell=False)
+            if proc.returncode != 0:
+                return ToolResult(False, (proc.stderr or proc.stdout or
+                                  f"Could not close {image_name}.").strip()[:500])
         return ToolResult(True, f"Asked Windows to close {image_name}.")
 
     def tool_shutdown(self) -> ToolResult:

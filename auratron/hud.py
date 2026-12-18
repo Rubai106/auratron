@@ -6,6 +6,7 @@ Requires PySide6 (Windows wheel installs cleanly).
 """
 from __future__ import annotations
 
+import html
 import math
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -61,7 +62,7 @@ class ReactorWidget(QWidget):
         p.setPen(QPen(QColor(125, 211, 252, 160), 2))
         for i in range(24):
             a = math.radians(i * 15 + self.angle * 0.3)
-            r1, r2 = 118 * breathe, 126 * breathe
+            r1, r2 = 104 * breathe, 112 * breathe
             p.drawLine(int(c.x() + r1 * math.cos(a)),
                        int(c.y() + r1 * math.sin(a)),
                        int(c.x() + r2 * math.cos(a)),
@@ -126,6 +127,7 @@ class HUD(QWidget):
         layout.addWidget(self.status)
 
         self.line = QLabel("")
+        self.line.setTextFormat(Qt.PlainText)
         self.line.setAlignment(Qt.AlignCenter)
         self.line.setWordWrap(True)
         self.line.setFont(QFont("Segoe UI", 14, QFont.Light))
@@ -153,7 +155,8 @@ class HUD(QWidget):
         self.raise_()
 
     def _add_card(self, title: str, body: str):
-        label = QLabel(f"<b style='color:#38bdf8'>{title}</b><br>{body}")
+        safe_body = html.escape(body).replace("&lt;br&gt;", "<br>")
+        label = QLabel(f"<b style='color:#38bdf8'>{html.escape(title)}</b><br>{safe_body}")
         label.setWordWrap(True)
         label.setFont(QFont("Segoe UI", 11))
         label.setStyleSheet(

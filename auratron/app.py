@@ -28,17 +28,26 @@ class Jarvis:
         self._busy = threading.Lock()
         self._approval_event = threading.Event()
         self._approval_result = False
+        self._approval_pending = False
 
     # -- approval gate (spoken + HUD card; clap = yes, timeout = no) -----
     def _approve(self, description: str) -> bool:
         self._emit_card("Approval needed",
                         f"{description}<br>Double-clap to approve, "
                         "wait 10s to refuse.")
-        self.speaker.speak(f"Approval needed: {description}. "
-                           "Double clap to approve.")
+        self.detector.set_speaking(True)
+        try:
+            self.speaker.speak(f"Approval needed: {description}. "
+                               "Double clap to approve.")
+        finally:
+            self.detector.set_speaking(False)
         self._approval_event.clear()
         self._approval_result = False
-        self._approval_event.wait(timeout=10)
+        self._approval_pending = True
+        try:
+            self._approval_event.wait(timeout=10)
+        finally:
+            self._approval_pending = False
         return self._approval_result
 
     # -- HUD helpers (safe before HUD exists / from worker threads) ------
@@ -56,7 +65,11 @@ class Jarvis:
         try:
             self.awake = True
             self._emit("sig_show", "Listening")
-            self.speaker.speak(f"Yes, {self.config.owner_name}?")
+            self.detector.set_speaking(True)
+            try:
+                self.speaker.speak(f"Yes, {self.config.owner_name}?")
+            finally:
+                self.detector.set_speaking(False)
             wav = record_until_silence(
                 level_cb=lambda lvl: self._emit("sig_level", lvl))
             self._emit("sig_status", "Thinking")
@@ -73,7 +86,7 @@ class Jarvis:
                 self.speaker.speak(reply)
             finally:
                 self.detector.set_speaking(False)
-            time.sleep(min(self.config.hud_seconds, 4))
+            time.sleep(min(self.config.hud_seconds, 6))
             self._emit("sig_hide")
         except Exception as e:
             print(f"[babygirl] turn failed: {e}")
@@ -106,14 +119,14 @@ class Jarvis:
 
         def callback(indata, _frames, _time, _status):
             peak = float(abs(indata).max()) if len(indata) else 0.0
-            event = self.detector.feed(time.monotonic(), peak)
+            event = self.detector.feed(time.monotonic(), peak) \
+                or self.detector.poll(time.monotonic())
             if event is None and self.wakeword.available:
                 pcm = (indata[:, 0] * 32767).astype(np.int16)
                 if self.wakeword.feed(pcm):
                     event = ClapEvent.WAKE
             if event is ClapEvent.WAKE:
-                if self._approval_event and not self._approval_event.is_set() \
-                        and self._busy.locked():
+                if self._approval_pending:
                     self._approval_result = True
                     self._approval_event.set()
                 else:
@@ -122,7 +135,14 @@ class Jarvis:
                 self.sleep()
             elif event is ClapEvent.BARGE_IN:
                 self.speaker.stop()
-                threading.Thread(target=self.converse, daemon=True).start()
+                # Current turn holds _busy; wait for it to release, then listen.
+                def _after_barge():
+                    for _ in range(60):
+                        if not self._busy.locked():
+                            break
+                        time.sleep(0.1)
+                    self.converse()
+                threading.Thread(target=_after_barge, daemon=True).start()
 
         with sd.InputStream(samplerate=16000, channels=1, dtype="float32",
                             blocksize=800, callback=callback):

@@ -14,7 +14,7 @@ CONFIG_PATH = ROOT / "config.json"
 class Config:
     # Brain (Groq free tier, OpenAI-compatible). Model names change on
     # Groq's side; if calls 404, check console.groq.com for current ids.
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "openai/gpt-oss-120b"  # llama-3.3-70b retired from free tier Aug 2026
     whisper_model: str = "whisper-large-v3-turbo"
     # Voice
     tts_engine: str = "edge"            # "edge" (online, nicer) or "pyttsx3" (offline)
@@ -35,8 +35,31 @@ class Config:
 
     @classmethod
     def load(cls, path: Path = CONFIG_PATH) -> "Config":
-        if path.exists():
+        cfg = cls()
+        if not path.exists():
+            return cfg
+        try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            known = {f for f in cls.__dataclass_fields__}
-            return cls(**{k: v for k, v in data.items() if k in known})
-        return cls()
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"[auratron] ignoring bad config.json ({e}); using defaults")
+            return cfg
+        if not isinstance(data, dict):
+            return cfg
+        for k, v in data.items():
+            if k not in cls.__dataclass_fields__ or k == "search_roots":
+                continue
+            default = getattr(cfg, k)
+            # Only accept values of the expected type (bool is not a float here).
+            if isinstance(default, float) and isinstance(v, (int, float)) \
+                    and not isinstance(v, bool):
+                setattr(cfg, k, float(v))
+            elif isinstance(default, str) and isinstance(v, str):
+                setattr(cfg, k, v)
+        roots = data.get("search_roots")
+        if isinstance(roots, list) and all(isinstance(r, str) for r in roots) and roots:
+            cfg.search_roots = roots
+        cfg.clap_threshold = min(max(cfg.clap_threshold, 0.05), 0.95)
+        cfg.hud_seconds = min(max(cfg.hud_seconds, 1.0), 120.0)
+        if cfg.tts_engine not in {"edge", "pyttsx3"}:
+            cfg.tts_engine = "edge"
+        return cfg

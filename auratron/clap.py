@@ -50,8 +50,8 @@ class ClapDetector:
 
     @property
     def threshold(self) -> float:
-        return max(self.config.absolute_threshold,
-                   self._noise_floor * self.config.noise_ratio)
+        return min(0.95, max(self.config.absolute_threshold,
+                             self._noise_floor * self.config.noise_ratio))
 
     def set_speaking(self, speaking: bool) -> None:
         self.speaking = speaking

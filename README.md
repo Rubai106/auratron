@@ -54,7 +54,8 @@ never in this repo or `config.json`.
 2. Get a free Groq key at **console.groq.com** (you already have one).
 3. In this folder, double-click **`install.bat`** (creates `.venv`,
    installs dependencies, creates `config.json`).
-4. Set your key (new terminal afterwards):
+4. Set your key, then **close that terminal completely** (`setx` only
+   applies to terminals opened after it):
    ```
    setx GROQ_API_KEY "your-key-here"
    ```
@@ -63,6 +64,10 @@ never in this repo or `config.json`.
    **double-clap** and say e.g. *"open VS Code"*, *"search my files for
    duemate"*, *"take a screenshot"*, *"pause the music"*, or *"ask Muse
    to check DueMate CI"* (handoff).
+
+Default brain model is `openai/gpt-oss-120b` (the old
+`llama-3.3-70b-versatile` left Groq's free tier in Aug 2026); ears are
+`whisper-large-v3-turbo`.
 
 Tuning: if claps don't register, lower `clap_threshold` in `config.json`
 (try 0.25); if she wakes on door slams, raise it (try 0.45). Groq model
@@ -85,7 +90,7 @@ console.groq.com for current ids and update `groq_model`/`whisper_model`.
 ```
 python tests/run_tests.py
 ```
-21 tests: synthetic clap sequences (double/triple/single/echo/slow/
+26 tests: synthetic clap sequences (double/triple/single/echo/slow/
 barge-in/calibration) and tool safety (allowlist, URL scheme gate,
 approval gate, name validation). GUI/mic paths need your PC to verify.
 

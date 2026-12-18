@@ -24,9 +24,10 @@ says so. Destructive actions need approval; if refused, accept it gracefully."""
 
 
 class Brain:
-    def __init__(self, config: Config, tools: PCTools):
+    def __init__(self, config: Config, tools: PCTools, poster=None):
         self.config = config
         self.tools = tools
+        self._poster = poster  # injectable for tests; default requests.post
         self.history: list[dict] = [{
             "role": "system",
             "content": SYSTEM_PROMPT.format(owner=config.owner_name)}]
@@ -34,37 +35,54 @@ class Brain:
     def ask(self, text: str, max_tool_steps: int = 5) -> str:
         if not self.config.groq_api_key:
             return self._offline_fallback(text)
-        import requests  # local import: app still starts without it
-
+        if self._poster is None:
+            import requests  # local import: app still starts without it
+            self._poster = requests.post
+        # Keep history bounded (system + last ~30 messages), never split a
+        # tool-call/result pair at the boundary more than necessary.
+        if len(self.history) > 31:
+            self.history = [self.history[0]] + self.history[-30:]
+            while len(self.history) > 1 and self.history[1].get("role") == "tool":
+                self.history.pop(1)
         self.history.append({"role": "user", "content": text})
         for _ in range(max_tool_steps):
-            resp = requests.post(
-                GROQ_URL,
-                headers={"Authorization": f"Bearer {self.config.groq_api_key}"},
-                json={"model": self.config.groq_model,
-                      "messages": self.history,
-                      "tools": TOOL_SCHEMAS,
-                      "tool_choice": "auto",
-                      "temperature": 0.4},
-                timeout=60)
+            try:
+                resp = self._poster(
+                    GROQ_URL,
+                    headers={"Authorization": f"Bearer {self.config.groq_api_key}"},
+                    json={"model": self.config.groq_model,
+                          "messages": self.history,
+                          "tools": TOOL_SCHEMAS,
+                          "tool_choice": "auto",
+                          "temperature": 0.4},
+                    timeout=60)
+            except Exception as e:
+                return f"I couldn't reach Groq ({type(e).__name__}). Check your connection."
             if resp.status_code == 429:
                 return ("Groq free-tier limit hit for now, "
                         f"{self.config.owner_name}. Try again in a bit.")
-            resp.raise_for_status()
-            msg = resp.json()["choices"][0]["message"]
+            if resp.status_code != 200:
+                return (f"Groq error {resp.status_code}. If it's a model "
+                        "error, update groq_model in config.json.")
+            try:
+                msg = resp.json()["choices"][0]["message"]
+            except Exception:
+                return "Groq sent a reply I couldn't read. Try again."
             self.history.append(msg)
             calls = msg.get("tool_calls") or []
             if not calls:
                 return (msg.get("content") or "").strip() or "Done."
             for call in calls:
-                fn = call["function"]
+                fn = call.get("function") or {}
                 try:
                     args = json.loads(fn.get("arguments") or "{}")
                 except json.JSONDecodeError:
                     args = {}
-                result = self.tools.call(fn["name"], args)
+                if not isinstance(args, dict):
+                    args = {}
+                result = self.tools.call(fn.get("name", ""), args)
                 self.history.append({
-                    "role": "tool", "tool_call_id": call["id"],
+                    "role": "tool", "tool_call_id": call.get("id", ""),
                     "content": json.dumps(
                         {"ok": result.ok, "message": result.message})})
         return "That took too many steps; I've stopped there."

@@ -1,4 +1,4 @@
-# babygirl Jarvis shell v1 — all free, no payment anywhere.
+# Auratron v1 — all free, no payment anywhere.
 # Python 3.11+ on Windows.
 PySide6>=6.6          # HUD overlay + tray (clean Windows wheels)
 sounddevice>=0.4.6    # microphone (bundles PortAudio on Windows)

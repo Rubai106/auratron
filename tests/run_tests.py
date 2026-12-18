@@ -6,13 +6,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import test_brain_config
 import test_clap
 import test_tools
 
 
 def main() -> int:
     failed = 0
-    for mod in (test_clap, test_tools):
+    for mod in (test_clap, test_tools, test_brain_config):
         for name, fn in sorted(vars(mod).items()):
             if name.startswith("test_"):
                 try:
