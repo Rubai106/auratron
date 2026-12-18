@@ -22,7 +22,7 @@ PALE = QColor(230, 247, 255)
 class ReactorWidget(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedSize(240, 240)
+        self.setFixedSize(440, 440)
         self.angle = 0.0
         self.level = 0.0          # 0..1 voice level, drives core + wave
         self._timer = QTimer(self, timeout=self._tick)
@@ -52,25 +52,25 @@ class ReactorWidget(QWidget):
             p.drawArc(int(c.x() - r), int(c.y() - r), int(2 * r), int(2 * r),
                       int(start * 16), int(span * 16))
 
-        ring(112, CYAN, 2, self.angle, 260)
-        ring(112, QColor(56, 189, 248, 70), 2, self.angle + 260, 100)
-        ring(92, QColor(125, 211, 252, 140), 1, -self.angle * 0.7, 360,
+        ring(205, CYAN, 2, self.angle, 260)
+        ring(205, QColor(56, 189, 248, 70), 2, self.angle + 260, 100)
+        ring(168, QColor(125, 211, 252, 140), 1, -self.angle * 0.7, 360,
              dashed=True)
-        ring(72, LIGHT, 2, -self.angle * 1.6, 200)
-        ring(54, QColor(56, 189, 248, 110), 1, 0, 360)
+        ring(132, LIGHT, 2, -self.angle * 1.6, 200)
+        ring(99, QColor(56, 189, 248, 110), 1, 0, 360)
 
         # Ticks around the outer ring.
         p.setPen(QPen(QColor(125, 211, 252, 160), 2))
         for i in range(24):
             a = math.radians(i * 15 + self.angle * 0.3)
-            r1, r2 = 104 * breathe, 112 * breathe
+            r1, r2 = 190 * breathe, 205 * breathe
             p.drawLine(int(c.x() + r1 * math.cos(a)),
                        int(c.y() + r1 * math.sin(a)),
                        int(c.x() + r2 * math.cos(a)),
                        int(c.y() + r2 * math.sin(a)))
 
         # Glowing core.
-        core_r = 34 * breathe
+        core_r = 62 * breathe
         grad = QRadialGradient(c, core_r)
         grad.setColorAt(0.0, QColor(224, 247, 255))
         grad.setColorAt(0.4, LIGHT)
@@ -91,8 +91,8 @@ class ReactorWidget(QWidget):
         p.setPen(QPen(LIGHT, 3))
         base_y = self.height() - 14
         for i in range(41):
-            x = int(c.x() - 100 + i * 5)
-            h = 3 + (10 + 22 * self.level) * abs(math.sin(i / 6.5
+            x = int(c.x() - 180 + i * 9)
+            h = 4 + (16 + 36 * self.level) * abs(math.sin(i / 6.5
                                                           + self.angle / 28))
             p.drawLine(x, int(base_y - h / 2), x, int(base_y + h / 2))
 
@@ -113,7 +113,7 @@ class HUD(QWidget):
                             | Qt.Tool | Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.resize(460, 560)
+        self.resize(640, 840)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 16, 24, 16)
@@ -150,8 +150,8 @@ class HUD(QWidget):
     def _show(self, status: str):
         self.status.setText(f"SARA · {status.upper()}")
         screen = QApplication.primaryScreen().availableGeometry()
-        self.move(screen.right() - self.width() - 24,
-                  screen.bottom() - self.height() - 24)
+        self.move(screen.center().x() - self.width() // 2,
+                  screen.center().y() - self.height() // 2)
         self.show()
         self.raise_()
 
