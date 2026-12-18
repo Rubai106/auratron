@@ -36,8 +36,9 @@ class Config:
     # Behaviour
     owner_name: str = "Rubai"
     hud_seconds: float = 30.0
-    search_roots: list[str] = field(
-        default_factory=lambda: [str(Path.home())])
+    search_roots: list[str] = field(default_factory=lambda: [
+        str(Path.home())] + [f"{d}:\\" for d in "DEFG"
+                             if Path(f"{d}:\\").exists()])
 
     @property
     def groq_api_key(self) -> str:

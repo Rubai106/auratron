@@ -146,6 +146,43 @@ class PCTools:
             self.opener(str(p))
         return ToolResult(True, f"Opened folder {p}.")
 
+    def _find_file(self, name: str) -> Path | None:
+        p = Path(name).expanduser()
+        if p.is_file():
+            return p
+        hits = self.tool_search_files(name, limit=5)
+        if hits.ok:
+            first = hits.message.splitlines()[0]
+            return Path(first)
+        return None
+
+    def tool_open_file(self, name: str) -> ToolResult:
+        """Open any file by path or by name (searched across drives)."""
+        f = self._find_file(name)
+        if f is None:
+            return ToolResult(False, f"Couldn't find a file called {name!r}.")
+        if not self.dry_run:
+            self.opener(str(f))
+        return ToolResult(True, f"Opened {f}.")
+
+    def tool_read_file(self, name: str) -> ToolResult:
+        f = self._find_file(name)
+        if f is None:
+            return ToolResult(False, f"Couldn't find a file called {name!r}.")
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except Exception as e:
+            return ToolResult(False, f"Can't read {f}: {e}")
+        return ToolResult(True, f"{f}:\n{text[:4000]}")
+
+    def tool_list_folder(self, path: str = "~") -> ToolResult:
+        p = Path(path).expanduser()
+        if not p.is_dir():
+            return ToolResult(False, f"Folder not found: {path}")
+        items = sorted(p.iterdir(), key=lambda x: (x.is_file(), x.name.lower()))
+        lines = [f"{'[folder] ' if i.is_dir() else ''}{i.name}" for i in items[:60]]
+        return ToolResult(True, f"{p} ({len(items)} items):\n" + "\n".join(lines))
+
     def tool_open_url(self, url: str) -> ToolResult:
         parsed = urlparse(url)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
@@ -379,6 +416,18 @@ TOOL_SCHEMAS = [
         "parameters": {"type": "object", "properties": {
             "path": {"type": "string"}}, "required": ["path"]}}},
     {"type": "function", "function": {
+        "name": "open_file", "description": "Open any file by name or path, searched across the whole PC",
+        "parameters": {"type": "object", "properties": {
+            "name": {"type": "string"}}, "required": ["name"]}}},
+    {"type": "function", "function": {
+        "name": "read_file", "description": "Read a text file by name or path and summarise/answer from it",
+        "parameters": {"type": "object", "properties": {
+            "name": {"type": "string"}}, "required": ["name"]}}},
+    {"type": "function", "function": {
+        "name": "list_folder", "description": "List what's inside a folder (default home)",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string"}}}}},
+    {"type": "function", "function": {
         "name": "open_url", "description": "Open an http(s) URL in the browser",
         "parameters": {"type": "object", "properties": {
             "url": {"type": "string"}}, "required": ["url"]}}},
@@ -401,7 +450,7 @@ TOOL_SCHEMAS = [
             "type": "string", "enum": sorted(ALLOWED_COMMANDS)}},
             "required": ["name"]}}},
     {"type": "function", "function": {
-        "name": "search_files", "description": "Find files by name under home",
+        "name": "search_files", "description": "Find files by name across the whole PC (all drives)",
         "parameters": {"type": "object", "properties": {
             "query": {"type": "string"}}, "required": ["query"]}}},
     {"type": "function", "function": {
