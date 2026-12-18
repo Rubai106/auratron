@@ -100,8 +100,9 @@ class Jarvis:
                 self.speaker.speak(reply)
             finally:
                 self.detector.set_speaking(False)
-            time.sleep(self.config.hud_seconds)
-            self._emit("sig_hide")
+            # Hide later without blocking the next wake.
+            threading.Timer(self.config.hud_seconds,
+                            lambda: self._emit("sig_hide")).start()
         except Exception as e:
             print(f"[auratron] turn failed: {e}")
             self._emit("sig_card", "Error", str(e))
