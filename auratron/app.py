@@ -128,6 +128,11 @@ class Jarvis:
             for _ in range(40):
                 data, _ = stream.read(800)
                 ambient.append(float(abs(data).max()))
+        try:
+            print(f"[auratron] mic: {sd.query_devices(kind='input')['name']}",
+                  flush=True)
+        except Exception:
+            pass
         threshold = self.detector.calibrate(ambient)
         print(f"[auratron] clap threshold {threshold:.2f}. "
               "Double-clap to wake, triple-clap to sleep.")
@@ -222,14 +227,16 @@ class Jarvis:
             time.sleep(5)
 
     def _mic_loop_safe(self):
-        try:
-            self.mic_loop()
-        except Exception as e:
-            print(f"[auratron] mic unavailable ({e}). "
-                  "Use tray > Wake; check mic permission in Windows "
-                  "Settings > Privacy > Microphone.")
-            self._emit("sig_show", "Mic unavailable")
-            self._emit_card("Microphone", str(e))
+        while True:  # mic unplugged / device switch: keep retrying
+            try:
+                self.mic_loop()
+            except Exception as e:
+                print(f"[auratron] mic unavailable ({e}); retrying in 5s. "
+                      "Check Windows Settings > Privacy > Microphone.",
+                      flush=True)
+                self._emit("sig_show", "Mic unavailable")
+                self._emit_card("Microphone", f"{e}\nRetrying...")
+                time.sleep(5)
 
 
 def _pid_alive(pid: int) -> bool:
@@ -248,23 +255,38 @@ def _pid_alive(pid: int) -> bool:
         return False
 
 
+_MUTEX_HANDLE = None
 def _acquire_single_instance() -> bool:
-    """One Auratron only - a second launch must not add a second voice."""
-    import os
+    """One Auratron only - Windows named mutex (launcher-proof)."""
+    import os, sys
+    if sys.platform == "win32":
+        global _MUTEX_HANDLE
+        import ctypes
+        _MUTEX_HANDLE = ctypes.windll.kernel32.CreateMutexW(
+            None, False, "AuratronSaraSingleInstance")
+        return ctypes.windll.kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
     from .config import ROOT
     lock = ROOT / ".auratron.lock"
     try:
         if lock.exists():
             pid = int(lock.read_text().strip() or 0)
             if pid and pid != os.getpid() and _pid_alive(pid):
-                return False  # already running
+                return False
         lock.write_text(str(os.getpid()))
         return True
     except Exception:
-        return True  # never block launch on lock trouble
+        return True
 
 
 def main() -> int:
+    try:  # pythonw has no console: keep a log so failures are visible
+        from .config import ROOT
+        import sys as _sys
+        _log = open(ROOT / "auratron.log", "a", encoding="utf-8", buffering=1)
+        _sys.stdout = _log
+        _sys.stderr = _log
+    except Exception:
+        pass
     if not _acquire_single_instance():
         print("[auratron] already running - not starting a second copy.")
         return 0

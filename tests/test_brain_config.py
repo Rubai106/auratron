@@ -76,7 +76,7 @@ def test_config_bad_json_and_types():
                                  "tts_engine": "bogus",
                                  "hud_seconds": 9999}))
         cfg = Config.load(p)
-        assert cfg.clap_threshold == 0.35
+        assert cfg.clap_threshold == 0.18
         assert cfg.owner_name == "Rubai"
         assert isinstance(cfg.search_roots, list)
         assert cfg.tts_engine == "edge"

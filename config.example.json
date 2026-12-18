@@ -1,9 +1,9 @@
 {
- "clap_threshold": 0.35,
+ "clap_threshold": 0.18,
  "groq_model": "openai/gpt-oss-120b",
  "hotkey": "<ctrl>+<alt>+<space>",
  "hotkey_enabled": true,
- "hud_seconds": 14,
+ "hud_seconds": 30,
  "memory_enabled": true,
  "memory_turns": 20,
  "owner_name": "Rubai",

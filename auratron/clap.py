@@ -20,15 +20,15 @@ class ClapEvent(Enum):
 @dataclass
 class ClapConfig:
     # A frame is a "spike" if peak exceeds max(absolute, noise_floor * ratio).
-    absolute_threshold: float = 0.35
-    noise_ratio: float = 6.0
+    absolute_threshold: float = 0.18
+    noise_ratio: float = 5.0
     # Ignore further spikes for this long after one (a clap rings ~50-100ms).
     refractory_s: float = 0.14
     # Valid gap between claps in a sequence.
     min_gap_s: float = 0.16
-    max_gap_s: float = 0.65
+    max_gap_s: float = 0.85
     # After the 2nd clap, wait this long for a possible 3rd before firing WAKE.
-    triple_wait_s: float = 0.70
+    triple_wait_s: float = 0.55
 
 
 @dataclass

@@ -64,7 +64,7 @@ def test_quiet_frames_never_trigger():
 
 def test_below_threshold_ignored():
     d = ClapDetector()
-    frames = [(1.0, 0.2), (1.4, 0.2), (2.5, QUIET)]
+    frames = [(1.0, 0.1), (1.4, 0.1), (2.5, QUIET)]
     assert run(d, frames) == []
 
 
@@ -81,9 +81,9 @@ def test_barge_in_while_speaking():
 def test_calibration_raises_threshold_in_noisy_room():
     d = ClapDetector()
     threshold = d.calibrate([0.08] * 40)  # fan noise
-    assert threshold > 0.35
+    assert threshold > 0.18
     # A spike that would trigger in a quiet room no longer does.
-    assert run(d, [(1.0, 0.4), (1.4, 0.4), (2.6, QUIET)]) == []
+    assert run(d, [(1.0, 0.35), (1.4, 0.35), (2.6, QUIET)]) == []
     # A real loud clap still does.
     assert run(d, frames_for([4.0, 4.4], until=6.5)) == [ClapEvent.WAKE]
 

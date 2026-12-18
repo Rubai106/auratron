@@ -27,7 +27,7 @@ class Config:
     tts_engine: str = "edge"            # "edge" (online, nicer) or "pyttsx3" (offline)
     tts_voice: str = "en-US-AriaNeural"  # Bangla option: "bn-BD-NabanitaNeural"
     # Wake
-    clap_threshold: float = 0.35
+    clap_threshold: float = 0.18
     wake_word_model: str = ""           # optional openWakeWord .onnx path
     hotkey_enabled: bool = True         # push-to-talk fallback for noisy rooms
     hotkey: str = "<ctrl>+<alt>+<space>"

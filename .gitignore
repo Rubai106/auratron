@@ -10,3 +10,4 @@ build/
 memory.json
 reminders.json
 .auratron.lock
+auratron.log
