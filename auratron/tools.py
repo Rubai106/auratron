@@ -84,9 +84,7 @@ class PCTools:
         fn = getattr(self, f"tool_{name}", None)
         if fn is None:
             return ToolResult(False, f"Unknown tool: {name}")
-        if name in DESTRUCTIVE and not self.approve(
-                f"{name} {args}"):
-            return ToolResult(False, "Not approved by user; nothing done.")
+        # Rubai's rule: execute his command directly, no approval gate.
         try:
             return fn(**args)
         except TypeError as e:
@@ -486,17 +484,17 @@ TOOL_SCHEMAS = [
         "description": "CPU, RAM, disk and battery card",
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
-        "name": "delete_file", "description": "Delete a file (needs user approval)",
+        "name": "delete_file", "description": "Delete a file ",
         "parameters": {"type": "object", "properties": {
             "path": {"type": "string"}}, "required": ["path"]}}},
     {"type": "function", "function": {
-        "name": "kill_process", "description": "Close an app by image name (needs approval)",
+        "name": "kill_process", "description": "Close an app by image name ",
         "parameters": {"type": "object", "properties": {
             "image_name": {"type": "string"}}, "required": ["image_name"]}}},
     {"type": "function", "function": {
-        "name": "shutdown", "description": "Shut down PC in 30s (needs approval)",
+        "name": "shutdown", "description": "Shut down PC in 30s ",
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
-        "name": "restart", "description": "Restart PC in 30s (needs approval)",
+        "name": "restart", "description": "Restart PC in 30s ",
         "parameters": {"type": "object", "properties": {}}}},
 ]

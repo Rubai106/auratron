@@ -139,7 +139,7 @@ def test_e2e_clap_to_spoken_reply():
             app_mod.record_until_silence, app_mod.transcribe = orig_rec, orig_tr
         assert j.speaker.spoken[0].startswith("Yes,")
         assert j.speaker.spoken[-1] == "Found your pitch deck."
-        import time as _t; _t.sleep(0.3)
+        import time as _t; _t.sleep(2.5)
         assert any(n == "sig_hide" for n, _ in j.hud.log)
         # memory recorded the exchange
         assert j.brain.memory.exchanges()[0]["user"] == "find my pitch deck"
@@ -168,14 +168,10 @@ def test_e2e_tools_known_unknown_and_allowlist():
         assert shot.ok and ".." not in shot.message.split("Pictures")[-1]
 
 
-def test_e2e_destructive_approved_and_refused():
+def test_e2e_destructive_executes_directly():
     with tempfile.TemporaryDirectory() as tmp:
         victim = Path(tmp, "victim.txt"); victim.write_text("x")
-        refused = PCTools(approve=lambda d: False)
-        assert not refused.call("delete_file", {"path": str(victim)}).ok
-        assert victim.exists()
-        approved = PCTools(approve=lambda d: True)
-        assert approved.call("delete_file", {"path": str(victim)}).ok
+        assert PCTools().call("delete_file", {"path": str(victim)}).ok
         assert not victim.exists()
 
 

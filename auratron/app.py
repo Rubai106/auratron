@@ -82,6 +82,8 @@ class Jarvis:
                 self.speaker.speak(f"Yes, {self.config.owner_name}?")
             finally:
                 self.detector.set_speaking(False)
+            time.sleep(0.6)  # speaker echo cooldown
+            last_reply = ""
             for turn in range(12):  # continuous conversation, no re-clap
                 self._emit("sig_status", "Listening")
                 wav = record_until_silence(
@@ -89,6 +91,11 @@ class Jarvis:
                 self._emit("sig_status", "Thinking")
                 text = transcribe(self.config, wav)
                 print(f"[auratron] heard: {text!r}", flush=True)
+                if text and last_reply and (
+                        text.lower().strip(" .!?") in last_reply.lower()
+                        or last_reply.lower().strip(" .!?") in text.lower()):
+                    print("[auratron] ignored own echo", flush=True)
+                    break
                 if not text:
                     if turn == 0:
                         self.speaker.speak("I didn't catch that.")
@@ -100,6 +107,7 @@ class Jarvis:
                     break
                 self._emit("sig_line", f'"{text}"')
                 reply = self.brain.ask(text)
+                last_reply = reply
                 print(f"[auratron] reply: {reply!r}", flush=True)
                 self._emit("sig_status", "Speaking")
                 self._emit("sig_line", reply)
@@ -108,6 +116,7 @@ class Jarvis:
                     self.speaker.speak(reply)
                 finally:
                     self.detector.set_speaking(False)
+                time.sleep(0.8)  # echo cooldown before next listen
             # Hide later without blocking the next wake.
             threading.Timer(self.config.hud_seconds,
                             lambda: self._emit("sig_hide")).start()

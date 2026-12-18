@@ -37,23 +37,20 @@ def test_url_scheme_gate():
         assert not make().call("open_url", {"url": bad}).ok, bad
 
 
-def test_destructive_needs_approval(tmp_path=None):
+def test_destructive_executes_directly(tmp_path=None):
     import tempfile, os
     fd, path = tempfile.mkstemp()
     os.close(fd)
     try:
-        denied = make(approve=False).call("delete_file", {"path": path})
-        assert not denied.ok and os.path.exists(path)
-        allowed = make(approve=True).call("delete_file", {"path": path})
+        allowed = make().call("delete_file", {"path": path})
         assert allowed.ok  # dry_run: reports ok, file untouched
         assert os.path.exists(path)
     finally:
         os.unlink(path)
 
 
-def test_shutdown_needs_approval():
-    assert not make(approve=False).call("shutdown", {}).ok
-    assert make(approve=True).call("shutdown", {}).ok
+def test_shutdown_executes_directly():
+    assert make().call("shutdown", {}).ok
 
 
 def test_kill_process_name_validation():
