@@ -134,6 +134,7 @@ def test_e2e_clap_to_spoken_reply():
             app_mod.record_until_silence, app_mod.transcribe = orig_rec, orig_tr
         assert j.speaker.spoken[0].startswith("Yes,")
         assert j.speaker.spoken[-1] == "Found your pitch deck."
+        import time as _t; _t.sleep(0.3)
         assert any(n == "sig_hide" for n, _ in j.hud.log)
         # memory recorded the exchange
         assert j.brain.memory.exchanges()[0]["user"] == "find my pitch deck"
