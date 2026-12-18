@@ -1,0 +1,287 @@
+"""PC tools the brain can call. Safety model:
+
+- Read-only / reversible actions run immediately.
+- Allowlisted commands only (no arbitrary shell), no shell=True anywhere.
+- Destructive actions (delete, kill process, shutdown/restart) require an
+  approval callback returning True. Default callback denies.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import webbrowser
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+from urllib.parse import quote_plus, urlparse
+
+ApprovalFn = Callable[[str], bool]
+
+# Friendly name -> Windows executable. Only these names, or an existing
+# .exe/.lnk path the user configured, can be launched.
+KNOWN_APPS = {
+    "notepad": "notepad.exe",
+    "calculator": "calc.exe",
+    "explorer": "explorer.exe",
+    "chrome": "chrome.exe",
+    "edge": "msedge.exe",
+    "vscode": "code.cmd",
+    "code": "code.cmd",
+    "terminal": "wt.exe",
+    "spotify": "spotify.exe",
+    "paint": "mspaint.exe",
+    "settings": "ms-settings:",
+}
+
+# Allowlisted commands: name -> argv. Arguments from the model are never
+# spliced into these; parameterised ones validate their single argument.
+ALLOWED_COMMANDS: dict[str, list[str]] = {
+    "whoami": ["whoami"],
+    "hostname": ["hostname"],
+    "ipconfig": ["ipconfig"],
+    "systeminfo": ["systeminfo"],
+    "tasklist": ["tasklist"],
+    "dir_home": ["cmd", "/c", "dir", str(Path.home())],
+}
+
+DESTRUCTIVE = {"delete_file", "kill_process", "shutdown", "restart"}
+
+
+@dataclass
+class ToolResult:
+    ok: bool
+    message: str
+
+
+@dataclass
+class PCTools:
+    approve: ApprovalFn = lambda _desc: False
+    dry_run: bool = False
+    search_roots: list[str] = field(default_factory=lambda: [str(Path.home())])
+    # Injectable for tests.
+    runner: Callable[..., subprocess.CompletedProcess] = subprocess.run
+    opener: Callable[[str], object] = staticmethod(
+        lambda target: os.startfile(target) if sys.platform == "win32"
+        else webbrowser.open(target))
+
+    # -- dispatch ---------------------------------------------------------
+    def call(self, name: str, args: dict) -> ToolResult:
+        fn = getattr(self, f"tool_{name}", None)
+        if fn is None:
+            return ToolResult(False, f"Unknown tool: {name}")
+        if name in DESTRUCTIVE and not self.approve(
+                f"{name} {args}"):
+            return ToolResult(False, "Not approved by user; nothing done.")
+        try:
+            return fn(**args)
+        except TypeError as e:
+            return ToolResult(False, f"Bad arguments for {name}: {e}")
+        except Exception as e:  # tool errors go back to the brain, not crash
+            return ToolResult(False, f"{name} failed: {e}")
+
+    # -- reversible actions ----------------------------------------------
+    def tool_open_app(self, name: str) -> ToolResult:
+        key = name.strip().lower()
+        target = KNOWN_APPS.get(key)
+        if target is None:
+            p = Path(name)
+            if p.suffix.lower() in {".exe", ".lnk"} and p.exists():
+                target = str(p)
+            else:
+                return ToolResult(False, f"I don't know an app called {name!r}. "
+                                  f"Known: {', '.join(sorted(KNOWN_APPS))}")
+        if not self.dry_run:
+            if target.startswith("ms-"):
+                self.opener(target)
+            else:
+                subprocess.Popen([target], shell=False)
+        return ToolResult(True, f"Opened {name}.")
+
+    def tool_open_folder(self, path: str) -> ToolResult:
+        p = Path(path).expanduser()
+        if not p.is_dir():
+            return ToolResult(False, f"Folder not found: {path}")
+        if not self.dry_run:
+            self.opener(str(p))
+        return ToolResult(True, f"Opened folder {p}.")
+
+    def tool_open_url(self, url: str) -> ToolResult:
+        parsed = urlparse(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            return ToolResult(False, f"Refusing non-web URL: {url}")
+        if not self.dry_run:
+            webbrowser.open(url)
+        return ToolResult(True, f"Opened {url}.")
+
+    def tool_web_search(self, query: str) -> ToolResult:
+        url = "https://www.google.com/search?q=" + quote_plus(query)
+        if not self.dry_run:
+            webbrowser.open(url)
+        return ToolResult(True, f"Searching the web for {query!r}.")
+
+    def tool_screenshot(self, filename: str = "babygirl-screenshot.png") -> ToolResult:
+        dest = Path.home() / "Pictures" / Path(filename).name
+        if self.dry_run:
+            return ToolResult(True, f"Would save screenshot to {dest}.")
+        try:
+            import mss  # type: ignore
+            with mss.mss() as sct:
+                sct.shot(output=str(dest))
+        except ImportError:
+            from PIL import ImageGrab  # type: ignore
+            ImageGrab.grab().save(dest)
+        return ToolResult(True, f"Screenshot saved to {dest}.")
+
+    def tool_media(self, action: str) -> ToolResult:
+        keys = {"play_pause": "media_play_pause", "next": "media_next",
+                "previous": "media_previous", "volume_up": "media_volume_up",
+                "volume_down": "media_volume_down", "mute": "media_volume_mute"}
+        if action not in keys:
+            return ToolResult(False, f"Unknown media action {action!r}. "
+                              f"Use one of: {', '.join(keys)}")
+        if not self.dry_run:
+            from pynput.keyboard import Controller, Key  # type: ignore
+            kb = Controller()
+            key = getattr(Key, keys[action])
+            kb.press(key); kb.release(key)
+        return ToolResult(True, f"Media: {action.replace('_', ' ')}.")
+
+    def tool_run_command(self, name: str) -> ToolResult:
+        argv = ALLOWED_COMMANDS.get(name)
+        if argv is None:
+            return ToolResult(False, f"Command {name!r} is not allowlisted. "
+                              f"Allowed: {', '.join(sorted(ALLOWED_COMMANDS))}")
+        if self.dry_run:
+            return ToolResult(True, f"Would run: {' '.join(argv)}")
+        proc = self.runner(argv, capture_output=True, text=True, timeout=30,
+                           shell=False)
+        out = (proc.stdout or proc.stderr or "").strip()
+        return ToolResult(proc.returncode == 0, out[:2000] or "(no output)")
+
+    def tool_search_files(self, query: str, limit: int = 15) -> ToolResult:
+        q = query.lower()
+        hits: list[str] = []
+        skip = {"appdata", "$recycle.bin", "node_modules", ".git",
+                "windows", "program files", "program files (x86)"}
+        for root in self.search_roots:
+            for dirpath, dirnames, filenames in os.walk(root):
+                dirnames[:] = [d for d in dirnames
+                               if d.lower() not in skip and not d.startswith(".")]
+                depth = Path(dirpath).relative_to(root).parts
+                if len(depth) > 6:
+                    dirnames[:] = []
+                    continue
+                for f in filenames:
+                    if q in f.lower():
+                        hits.append(str(Path(dirpath) / f))
+                        if len(hits) >= limit:
+                            return ToolResult(True, "\n".join(hits))
+        return ToolResult(bool(hits), "\n".join(hits) or f"No files matching {query!r}.")
+
+    def tool_handoff_to_muse(self, instruction: str) -> ToolResult:
+        """Bridge to Muse (the personal agent). Muse has NO public API,
+        so this cannot send the instruction automatically: it copies it to
+        the clipboard and opens Muse; Rubai pastes/speaks it there."""
+        copied = False
+        if not self.dry_run:
+            try:
+                import pyperclip  # type: ignore
+                pyperclip.copy(instruction)
+                copied = True
+            except Exception:
+                pass
+            webbrowser.open("https://muse.ai")
+        note = "copied to clipboard; paste it in Muse" if copied else \
+            "open Muse and give it this instruction"
+        return ToolResult(True, f"Handoff ready ({note}): {instruction}")
+
+    # -- destructive (approval-gated in call()) ---------------------------
+    def tool_delete_file(self, path: str) -> ToolResult:
+        p = Path(path).expanduser()
+        if not p.is_file():
+            return ToolResult(False, f"Not a file: {path}")
+        if not self.dry_run:
+            p.unlink()
+        return ToolResult(True, f"Deleted {p}.")
+
+    def tool_kill_process(self, image_name: str) -> ToolResult:
+        if not image_name.lower().endswith(".exe") or "\\" in image_name \
+                or "/" in image_name:
+            return ToolResult(False, "Give a plain image name like notepad.exe")
+        if not self.dry_run:
+            self.runner(["taskkill", "/IM", image_name], capture_output=True,
+                        text=True, timeout=15, shell=False)
+        return ToolResult(True, f"Asked Windows to close {image_name}.")
+
+    def tool_shutdown(self) -> ToolResult:
+        if not self.dry_run:
+            self.runner(["shutdown", "/s", "/t", "30"], shell=False)
+        return ToolResult(True, "Shutting down in 30 seconds. "
+                          "Run 'shutdown /a' in a terminal to cancel.")
+
+    def tool_restart(self) -> ToolResult:
+        if not self.dry_run:
+            self.runner(["shutdown", "/r", "/t", "30"], shell=False)
+        return ToolResult(True, "Restarting in 30 seconds. "
+                          "Run 'shutdown /a' in a terminal to cancel.")
+
+
+# OpenAI-style tool schemas for the brain.
+TOOL_SCHEMAS = [
+    {"type": "function", "function": {
+        "name": "open_app", "description": "Open a known app by name",
+        "parameters": {"type": "object", "properties": {
+            "name": {"type": "string"}}, "required": ["name"]}}},
+    {"type": "function", "function": {
+        "name": "open_folder", "description": "Open a folder in Explorer",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string"}}, "required": ["path"]}}},
+    {"type": "function", "function": {
+        "name": "open_url", "description": "Open an http(s) URL in the browser",
+        "parameters": {"type": "object", "properties": {
+            "url": {"type": "string"}}, "required": ["url"]}}},
+    {"type": "function", "function": {
+        "name": "web_search", "description": "Open a Google search",
+        "parameters": {"type": "object", "properties": {
+            "query": {"type": "string"}}, "required": ["query"]}}},
+    {"type": "function", "function": {
+        "name": "screenshot", "description": "Save a screenshot to Pictures",
+        "parameters": {"type": "object", "properties": {
+            "filename": {"type": "string"}}}}},
+    {"type": "function", "function": {
+        "name": "media", "description": "Media keys / volume",
+        "parameters": {"type": "object", "properties": {"action": {
+            "type": "string", "enum": ["play_pause", "next", "previous",
+            "volume_up", "volume_down", "mute"]}}, "required": ["action"]}}},
+    {"type": "function", "function": {
+        "name": "run_command", "description": "Run an allowlisted diagnostic command",
+        "parameters": {"type": "object", "properties": {"name": {
+            "type": "string", "enum": sorted(ALLOWED_COMMANDS)}},
+            "required": ["name"]}}},
+    {"type": "function", "function": {
+        "name": "search_files", "description": "Find files by name under home",
+        "parameters": {"type": "object", "properties": {
+            "query": {"type": "string"}}, "required": ["query"]}}},
+    {"type": "function", "function": {
+        "name": "handoff_to_muse",
+        "description": "Hand a task to Muse (memory, GitHub, calendar, long "
+                       "multi-step work). Opens Muse with the instruction "
+                       "copied; user pastes it. Muse has no public API.",
+        "parameters": {"type": "object", "properties": {
+            "instruction": {"type": "string"}}, "required": ["instruction"]}}},
+    {"type": "function", "function": {
+        "name": "delete_file", "description": "Delete a file (needs user approval)",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string"}}, "required": ["path"]}}},
+    {"type": "function", "function": {
+        "name": "kill_process", "description": "Close an app by image name (needs approval)",
+        "parameters": {"type": "object", "properties": {
+            "image_name": {"type": "string"}}, "required": ["image_name"]}}},
+    {"type": "function", "function": {
+        "name": "shutdown", "description": "Shut down PC in 30s (needs approval)",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "restart", "description": "Restart PC in 30s (needs approval)",
+        "parameters": {"type": "object", "properties": {}}}},
+]

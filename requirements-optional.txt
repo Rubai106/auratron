@@ -1,0 +1,4 @@
+# Optional wake word ("babygirl") via openWakeWord.
+# v1 wakes on double-clap without this. Install only if you want the
+# wake word too, then set "wake_word_model" in config.json.
+openwakeword>=0.6

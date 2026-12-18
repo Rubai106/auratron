@@ -1,0 +1,13 @@
+# babygirl Jarvis shell v1 — all free, no payment anywhere.
+# Python 3.11+ on Windows.
+PySide6>=6.6          # HUD overlay + tray (clean Windows wheels)
+sounddevice>=0.4.6    # microphone (bundles PortAudio on Windows)
+numpy>=1.26
+requests>=2.31        # Groq API (free tier)
+edge-tts>=6.1         # nicer voice (online); falls back to pyttsx3 offline
+pyttsx3>=2.90         # offline TTS fallback (Windows SAPI)
+pygame>=2.5           # plays edge-tts audio, enables barge-in stop
+pynput>=1.7           # media / volume keys
+mss>=9.0              # screenshots
+Pillow>=10.0          # screenshot fallback
+pyperclip>=1.8        # clipboard for Muse handoff

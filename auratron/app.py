@@ -1,0 +1,189 @@
+"""App core: mic loop -> clap/wake -> record -> STT -> brain -> TTS + HUD."""
+from __future__ import annotations
+
+import sys
+import threading
+import time
+
+from .brain import Brain
+from .clap import ClapConfig, ClapDetector, ClapEvent
+from .config import Config
+from .speech import Speaker, record_until_silence, transcribe
+from .tools import PCTools
+from .wakeword import WakeWord
+
+
+class Jarvis:
+    def __init__(self, config: Config):
+        self.config = config
+        self.detector = ClapDetector(
+            ClapConfig(absolute_threshold=config.clap_threshold))
+        self.wakeword = WakeWord(config.wake_word_model)
+        self.speaker = Speaker(config)
+        self.tools = PCTools(approve=self._approve,
+                             search_roots=config.search_roots)
+        self.brain = Brain(config, self.tools)
+        self.hud = None            # set in run() once Qt exists
+        self.awake = False
+        self._busy = threading.Lock()
+        self._approval_event = threading.Event()
+        self._approval_result = False
+
+    # -- approval gate (spoken + HUD card; clap = yes, timeout = no) -----
+    def _approve(self, description: str) -> bool:
+        self._emit_card("Approval needed",
+                        f"{description}<br>Double-clap to approve, "
+                        "wait 10s to refuse.")
+        self.speaker.speak(f"Approval needed: {description}. "
+                           "Double clap to approve.")
+        self._approval_event.clear()
+        self._approval_result = False
+        self._approval_event.wait(timeout=10)
+        return self._approval_result
+
+    # -- HUD helpers (safe before HUD exists / from worker threads) ------
+    def _emit(self, signal_name: str, *args):
+        if self.hud is not None:
+            getattr(self.hud, signal_name).emit(*args)
+
+    def _emit_card(self, title: str, body: str):
+        self._emit("sig_card", title, body.replace("\n", "<br>"))
+
+    # -- conversation turn -------------------------------------------------
+    def converse(self):
+        if not self._busy.acquire(blocking=False):
+            return
+        try:
+            self.awake = True
+            self._emit("sig_show", "Listening")
+            self.speaker.speak(f"Yes, {self.config.owner_name}?")
+            wav = record_until_silence(
+                level_cb=lambda lvl: self._emit("sig_level", lvl))
+            self._emit("sig_status", "Thinking")
+            text = transcribe(self.config, wav)
+            if not text:
+                self.speaker.speak("I didn't catch that.")
+                return
+            self._emit("sig_line", f'"{text}"')
+            reply = self.brain.ask(text)
+            self._emit("sig_status", "Speaking")
+            self._emit("sig_line", reply)
+            self.detector.set_speaking(True)
+            try:
+                self.speaker.speak(reply)
+            finally:
+                self.detector.set_speaking(False)
+            time.sleep(min(self.config.hud_seconds, 4))
+            self._emit("sig_hide")
+        except Exception as e:
+            print(f"[babygirl] turn failed: {e}")
+            self._emit("sig_card", "Error", str(e))
+        finally:
+            self.awake = False
+            self._busy.release()
+
+    def sleep(self):
+        self.speaker.stop()
+        self._emit("sig_hide")
+        print("[babygirl] sleeping (double-clap to wake)")
+
+    # -- mic loop ------------------------------------------------------------
+    def mic_loop(self):
+        import numpy as np
+        import sounddevice as sd
+
+        # 2s room-tone calibration for the clap threshold.
+        print("[babygirl] calibrating room tone, stay quiet 2s...")
+        ambient = []
+        with sd.InputStream(samplerate=16000, channels=1,
+                            dtype="float32") as stream:
+            for _ in range(40):
+                data, _ = stream.read(800)
+                ambient.append(float(abs(data).max()))
+        threshold = self.detector.calibrate(ambient)
+        print(f"[babygirl] clap threshold {threshold:.2f}. "
+              "Double-clap to wake, triple-clap to sleep.")
+
+        def callback(indata, _frames, _time, _status):
+            peak = float(abs(indata).max()) if len(indata) else 0.0
+            event = self.detector.feed(time.monotonic(), peak)
+            if event is None and self.wakeword.available:
+                pcm = (indata[:, 0] * 32767).astype(np.int16)
+                if self.wakeword.feed(pcm):
+                    event = ClapEvent.WAKE
+            if event is ClapEvent.WAKE:
+                if self._approval_event and not self._approval_event.is_set() \
+                        and self._busy.locked():
+                    self._approval_result = True
+                    self._approval_event.set()
+                else:
+                    threading.Thread(target=self.converse, daemon=True).start()
+            elif event is ClapEvent.SLEEP:
+                self.sleep()
+            elif event is ClapEvent.BARGE_IN:
+                self.speaker.stop()
+                threading.Thread(target=self.converse, daemon=True).start()
+
+        with sd.InputStream(samplerate=16000, channels=1, dtype="float32",
+                            blocksize=800, callback=callback):
+            while True:
+                time.sleep(0.5)
+
+    # -- entry ----------------------------------------------------------------
+    def run(self) -> int:
+        from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+        from PySide6.QtGui import QAction, QColor, QIcon, QPixmap
+        from .hud import HUD
+
+        app = QApplication(sys.argv)
+        app.setQuitOnLastWindowClosed(False)
+        self.hud = HUD()
+
+        # Tray icon: cyan dot, menu Wake / Sleep / Quit.
+        pix = QPixmap(32, 32)
+        pix.fill(QColor(0, 0, 0, 0))
+        from PySide6.QtGui import QPainter
+        painter = QPainter(pix)
+        painter.setBrush(QColor(56, 189, 248))
+        painter.setPen(QColor(125, 211, 252))
+        painter.drawEllipse(6, 6, 20, 20)
+        painter.end()
+        tray = QSystemTrayIcon(QIcon(pix), app)
+        menu = QMenu()
+        wake = QAction("Wake (talk)", menu)
+        wake.triggered.connect(
+            lambda: threading.Thread(target=self.converse, daemon=True).start())
+        sleep = QAction("Sleep", menu)
+        sleep.triggered.connect(self.sleep)
+        quit_ = QAction("Quit", menu)
+        quit_.triggered.connect(app.quit)
+        menu.addActions([wake, sleep, quit_])
+        tray.setContextMenu(menu)
+        tray.setToolTip("babygirl — double-clap to wake")
+        tray.show()
+
+        threading.Thread(target=self._mic_loop_safe, daemon=True).start()
+        if not self.config.groq_api_key:
+            self._emit("sig_show", "Setup needed")
+            self._emit_card("No Groq key",
+                            "Set GROQ_API_KEY (free at console.groq.com) "
+                            "and restart. See README.")
+        return app.exec()
+
+    def _mic_loop_safe(self):
+        try:
+            self.mic_loop()
+        except Exception as e:
+            print(f"[babygirl] mic unavailable ({e}). "
+                  "Use tray > Wake; check mic permission in Windows "
+                  "Settings > Privacy > Microphone.")
+            self._emit("sig_show", "Mic unavailable")
+            self._emit_card("Microphone", str(e))
+
+
+def main() -> int:
+    return Jarvis(Config.load()).run()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
