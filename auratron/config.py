@@ -35,7 +35,7 @@ class Config:
     memory_turns: int = 20
     # Behaviour
     owner_name: str = "Rubai"
-    hud_seconds: float = 14.0
+    hud_seconds: float = 30.0
     search_roots: list[str] = field(
         default_factory=lambda: [str(Path.home())])
 

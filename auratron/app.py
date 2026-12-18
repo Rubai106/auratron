@@ -86,11 +86,13 @@ class Jarvis:
                 level_cb=lambda lvl: self._emit("sig_level", lvl))
             self._emit("sig_status", "Thinking")
             text = transcribe(self.config, wav)
+            print(f"[auratron] heard: {text!r}", flush=True)
             if not text:
                 self.speaker.speak("I didn't catch that.")
                 return
             self._emit("sig_line", f'"{text}"')
             reply = self.brain.ask(text)
+            print(f"[auratron] reply: {reply!r}", flush=True)
             self._emit("sig_status", "Speaking")
             self._emit("sig_line", reply)
             self.detector.set_speaking(True)
@@ -98,7 +100,7 @@ class Jarvis:
                 self.speaker.speak(reply)
             finally:
                 self.detector.set_speaking(False)
-            time.sleep(min(self.config.hud_seconds, 6))
+            time.sleep(self.config.hud_seconds)
             self._emit("sig_hide")
         except Exception as e:
             print(f"[auratron] turn failed: {e}")
