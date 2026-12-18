@@ -232,6 +232,22 @@ class Jarvis:
             self._emit_card("Microphone", str(e))
 
 
+def _pid_alive(pid: int) -> bool:
+    import os, sys
+    if sys.platform == "win32":
+        import ctypes
+        h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+        if h:
+            ctypes.windll.kernel32.CloseHandle(h)
+            return True
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
 def _acquire_single_instance() -> bool:
     """One Auratron only - a second launch must not add a second voice."""
     import os
@@ -240,12 +256,8 @@ def _acquire_single_instance() -> bool:
     try:
         if lock.exists():
             pid = int(lock.read_text().strip() or 0)
-            if pid and pid != os.getpid():
-                try:
-                    os.kill(pid, 0)
-                    return False  # already running
-                except OSError:
-                    pass  # stale lock
+            if pid and pid != os.getpid() and _pid_alive(pid):
+                return False  # already running
         lock.write_text(str(os.getpid()))
         return True
     except Exception:
