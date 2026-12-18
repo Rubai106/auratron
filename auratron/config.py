@@ -22,12 +22,17 @@ class Config:
     # Groq's side; if calls 404, check console.groq.com for current ids.
     groq_model: str = "openai/gpt-oss-120b"  # llama-3.3-70b retired from free tier Aug 2026
     whisper_model: str = "whisper-large-v3-turbo"
+    whisper_language: str = ""          # "" = auto-detect (Bangla works); or "bn"/"en"
     # Voice
     tts_engine: str = "edge"            # "edge" (online, nicer) or "pyttsx3" (offline)
-    tts_voice: str = "en-US-AriaNeural"
+    tts_voice: str = "en-US-AriaNeural"  # Bangla option: "bn-BD-NabanitaNeural"
     # Wake
     clap_threshold: float = 0.35
     wake_word_model: str = ""           # optional openWakeWord .onnx path
+    hotkey_enabled: bool = True         # push-to-talk fallback for noisy rooms
+    hotkey: str = "<ctrl>+<alt>+<space>"
+    memory_enabled: bool = True         # last exchanges in memory.json (local)
+    memory_turns: int = 20
     # Behaviour
     owner_name: str = "Rubai"
     hud_seconds: float = 14.0
@@ -56,9 +61,14 @@ class Config:
                 continue
             default = getattr(cfg, k)
             # Only accept values of the expected type (bool is not a float here).
-            if isinstance(default, float) and isinstance(v, (int, float)) \
+            if isinstance(default, bool) and isinstance(v, bool):
+                setattr(cfg, k, v)
+            elif isinstance(default, float) and isinstance(v, (int, float)) \
                     and not isinstance(v, bool):
                 setattr(cfg, k, float(v))
+            elif isinstance(default, int) and isinstance(v, int) \
+                    and not isinstance(v, bool):
+                setattr(cfg, k, v)
             elif isinstance(default, str) and isinstance(v, str):
                 setattr(cfg, k, v)
         roots = data.get("search_roots")
@@ -66,6 +76,7 @@ class Config:
             cfg.search_roots = roots
         cfg.clap_threshold = min(max(cfg.clap_threshold, 0.05), 0.95)
         cfg.hud_seconds = min(max(cfg.hud_seconds, 1.0), 120.0)
+        cfg.memory_turns = min(max(cfg.memory_turns, 1), 100)
         if cfg.tts_engine not in {"edge", "pyttsx3"}:
             cfg.tts_engine = "edge"
         return cfg

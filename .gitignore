@@ -7,3 +7,5 @@ config.json
 dist/
 build/
 *.spec.bak
+memory.json
+reminders.json

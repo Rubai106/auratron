@@ -57,16 +57,25 @@ def record_until_silence(max_s: float = 12.0, silence_s: float = 1.2,
     return buf.getvalue()
 
 
-def transcribe(config: Config, wav_bytes: bytes) -> str:
+def transcribe(config: Config, wav_bytes: bytes, poster=None) -> str:
     if not config.groq_api_key:
         return ""
-    import requests
-    resp = requests.post(
-        GROQ_STT_URL,
-        headers={"Authorization": f"Bearer {config.groq_api_key}"},
-        files={"file": ("command.wav", wav_bytes, "audio/wav")},
-        data={"model": config.whisper_model},
-        timeout=60)
+    if poster is None:
+        import requests
+        poster = requests.post
+    data = {"model": config.whisper_model}
+    if config.whisper_language:  # "" = Whisper auto-detects (Bangla ok)
+        data["language"] = config.whisper_language
+    try:
+        resp = poster(
+            GROQ_STT_URL,
+            headers={"Authorization": f"Bearer {config.groq_api_key}"},
+            files={"file": ("command.wav", wav_bytes, "audio/wav")},
+            data=data,
+            timeout=60)
+    except Exception as e:
+        print(f"[auratron] transcription unreachable: {e}")
+        return ""
     if resp.status_code != 200:
         print(f"[auratron] transcription failed: HTTP {resp.status_code}")
         return ""

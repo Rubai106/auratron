@@ -6,8 +6,9 @@ Requires PySide6 (Windows wheel installs cleanly).
 """
 from __future__ import annotations
 
-import html
 import math
+
+from .textutil import escape_card_body, escape_card_title
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QRadialGradient
@@ -155,8 +156,8 @@ class HUD(QWidget):
         self.raise_()
 
     def _add_card(self, title: str, body: str):
-        safe_body = html.escape(body).replace("&lt;br&gt;", "<br>")
-        label = QLabel(f"<b style='color:#38bdf8'>{html.escape(title)}</b><br>{safe_body}")
+        safe_body = escape_card_body(body)
+        label = QLabel(f"<b style='color:#38bdf8'>{escape_card_title(title)}</b><br>{safe_body}")
         label.setWordWrap(True)
         label.setFont(QFont("Segoe UI", 11))
         label.setStyleSheet(

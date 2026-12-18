@@ -34,6 +34,19 @@ ever ships a Muse API, the brain module swaps in one file (`brain.py`).
 - **Approval gate** — delete file, kill process, shutdown/restart ask
   first (spoken + HUD card; double-clap approves, 10s silence refuses).
   No arbitrary shell commands, ever; no `shell=True` anywhere.
+- **Push-to-talk hotkey** — Ctrl+Alt+Space (config: `hotkey`,
+  `hotkey_enabled`) for noisy rooms; degrades gracefully if unavailable.
+- **Reminders/timers** — "remind me in 20 minutes to call Simanta";
+  spoken + HUD card when due, persisted in `reminders.json` across
+  restarts. List/cancel by voice too.
+- **Clipboard tools** — "what's on my clipboard?" / "copy that";
+  also powers the Muse handoff.
+- **System card** — "how's my PC?" for CPU/RAM/disk/battery (psutil).
+- **Conversation memory** — last 20 exchanges in local `memory.json`
+  (gitignored), loaded on start; say "forget that" to clear.
+- **Bangla** — Whisper auto-detects language (`whisper_language` can
+  force `"bn"`); she replies in your language. Bangla TTS voice option:
+  set `tts_voice` to `bn-BD-NabanitaNeural`.
 - **Tray icon** — Wake / Sleep / Quit, for when clapping is awkward.
 - **Optional wake word** — openWakeWord module included but off by
   default; see `requirements-optional.txt`.
@@ -117,9 +130,12 @@ console.groq.com for current ids and update `groq_model`/`whisper_model`.
 ```
 python tests/run_tests.py
 ```
-26 tests: synthetic clap sequences (double/triple/single/echo/slow/
-barge-in/calibration) and tool safety (allowlist, URL scheme gate,
-approval gate, name validation). GUI/mic paths need your PC to verify.
+36 tests: synthetic clap sequences, tool safety (allowlist, URL scheme
+gate, approval gate), mocked-Groq brain/config, and a full end-to-end
+simulation (clap -> fake audio -> mocked Whisper -> brain tool calls ->
+tools -> captured speech; triple-clap sleep, barge-in, destructive
+approve/refuse, reminders, clipboard, memory, hotkey fallback).
+GUI/mic/live-Groq paths need your PC to verify.
 
 ## Layout
 
@@ -133,5 +149,8 @@ auratron/
   hud.py       PySide6 holographic overlay
   app.py       orchestration + tray icon
   config.py    config.json + GROQ_API_KEY from env
-tests/         clap + tools test suites
+  reminders.py persisted reminders/timers
+  memory.py    persisted conversation memory
+  hotkey.py    push-to-talk global hotkey
+tests/         clap + tools + brain/config + end-to-end suites
 ```

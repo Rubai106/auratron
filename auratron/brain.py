@@ -8,6 +8,7 @@ through the handoff_to_muse tool (opens Muse, instruction on clipboard).
 from __future__ import annotations
 
 import json
+import re
 
 from .config import Config
 from .tools import TOOL_SCHEMAS, PCTools
@@ -20,19 +21,46 @@ unless listing results. Use tools for PC actions instead of describing them.
 For anything needing long-term memory, GitHub work, calendar, research, or
 multi-step projects, call handoff_to_muse with a clear instruction instead of
 attempting it yourself. Never claim an action succeeded unless the tool result
-says so. Destructive actions need approval; if refused, accept it gracefully."""
+says so. Destructive actions need approval; if refused, accept it gracefully.
+Reply in the language the user spoke (English or Bangla)."""
 
 
 class Brain:
-    def __init__(self, config: Config, tools: PCTools, poster=None):
+    def __init__(self, config: Config, tools: PCTools, poster=None,
+                 memory=None):
         self.config = config
         self.tools = tools
         self._poster = poster  # injectable for tests; default requests.post
+        self.memory = memory    # MemoryStore or None
         self.history: list[dict] = [{
             "role": "system",
             "content": SYSTEM_PROMPT.format(owner=config.owner_name)}]
+        if memory is not None:
+            self.history += memory.as_messages()
 
     def ask(self, text: str, max_tool_steps: int = 5) -> str:
+        reply = self._ask_inner(text, max_tool_steps)
+        if self.memory is not None and "forget" not in text.lower():
+            self.memory.add(text, reply)
+        return reply
+
+    def _ask_inner(self, text: str, max_tool_steps: int = 5) -> str:
+        low = text.strip().lower()
+        if low.startswith(("forget that", "forget everything",
+                           "forget our conversation")):
+            if self.memory is not None:
+                self.memory.clear()
+            self.history = self.history[:1]
+            return "Forgotten. Clean slate."
+        m = re.search(r"remind me in (\d+(?:\.\d+)?)\s*"
+                      r"(minute|minutes|min|hour|hours)\b(?:\s+to)?\s*(.*)",
+                      low)
+        if m:
+            mins = float(m.group(1)) * (60 if m.group(2).startswith("hour")
+                                        else 1)
+            what = m.group(3).strip() or "your reminder"
+            return self.tools.call(
+                "set_reminder", {"minutes": mins, "text": what}).message
         if not self.config.groq_api_key:
             return self._offline_fallback(text)
         if self._poster is None:

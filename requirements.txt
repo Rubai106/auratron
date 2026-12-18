@@ -11,3 +11,4 @@ pynput>=1.7           # media / volume keys
 mss>=9.0              # screenshots
 Pillow>=10.0          # screenshot fallback
 pyperclip>=1.8        # clipboard for Muse handoff
+psutil>=5.9          # system card (CPU/RAM/disk/battery)

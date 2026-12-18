@@ -61,6 +61,9 @@ class PCTools:
     search_roots: list[str] = field(default_factory=lambda: [str(Path.home())])
     # Injectable for tests.
     runner: Callable[..., subprocess.CompletedProcess] = subprocess.run
+    reminders: object = None       # ReminderStore, injected by app
+    clipboard_get: Callable[[], str] | None = None   # injectable for tests
+    clipboard_set: Callable[[str], None] | None = None
     opener: Callable[[str], object] = staticmethod(
         lambda target: os.startfile(target) if sys.platform == "win32"
         else webbrowser.open(target))
@@ -190,8 +193,7 @@ class PCTools:
         copied = False
         if not self.dry_run:
             try:
-                import pyperclip  # type: ignore
-                pyperclip.copy(instruction)
+                self._clip_set(instruction)
                 copied = True
             except Exception:
                 pass
@@ -199,6 +201,97 @@ class PCTools:
         note = "copied to clipboard; paste it in Muse" if copied else \
             "open Muse and give it this instruction"
         return ToolResult(True, f"Handoff ready ({note}): {instruction}")
+
+
+    # -- reminders / clipboard / system ----------------------------------
+    def tool_set_reminder(self, minutes: float, text: str) -> ToolResult:
+        if self.reminders is None:
+            return ToolResult(False, "Reminders are not available.")
+        try:
+            mins = float(minutes)
+        except (TypeError, ValueError):
+            return ToolResult(False, "Give the delay in minutes, like 20.")
+        if not (0 < mins <= 60 * 24 * 30):
+            return ToolResult(False, "Reminder delay must be within a month.")
+        if not str(text).strip():
+            return ToolResult(False, "What should I remind you about?")
+        r = self.reminders.add(str(text), mins)
+        when = f"{mins:g} minute" + ("" if mins == 1 else "s")
+        return ToolResult(True, f"Reminder set for {when}: {r.text} (id {r.id}).")
+
+    def tool_list_reminders(self) -> ToolResult:
+        if self.reminders is None:
+            return ToolResult(False, "Reminders are not available.")
+        items = self.reminders.list()
+        if not items:
+            return ToolResult(True, "No reminders set.")
+        import time as _t
+        lines = []
+        for r in items:
+            left = max(0, int((r.due_at - _t.time()) / 60))
+            lines.append(f"{r.id}: in {left} min - {r.text}")
+        return ToolResult(True, "\n".join(lines))
+
+    def tool_cancel_reminder(self, reminder_id: str) -> ToolResult:
+        if self.reminders is None:
+            return ToolResult(False, "Reminders are not available.")
+        ok = self.reminders.cancel(str(reminder_id))
+        return ToolResult(ok, "Reminder cancelled." if ok
+                          else f"No reminder with id {reminder_id}.")
+
+    def _clip_get(self) -> str:
+        if self.clipboard_get is not None:
+            return self.clipboard_get()
+        import pyperclip  # type: ignore
+        return pyperclip.paste()
+
+    def _clip_set(self, text: str) -> None:
+        if self.clipboard_set is not None:
+            self.clipboard_set(text)
+            return
+        import pyperclip  # type: ignore
+        pyperclip.copy(text)
+
+    def tool_read_clipboard(self) -> ToolResult:
+        if self.dry_run and self.clipboard_get is None:
+            return ToolResult(True, "Clipboard: (dry run)")
+        try:
+            text = self._clip_get() or ""
+        except Exception as e:
+            return ToolResult(False, f"Clipboard unavailable: {e}")
+        return ToolResult(True, f"Clipboard: {text[:2000]}" if text.strip()
+                          else "Clipboard is empty.")
+
+    def tool_copy_to_clipboard(self, text: str) -> ToolResult:
+        if not self.dry_run or self.clipboard_set is not None:
+            try:
+                self._clip_set(str(text))
+            except Exception as e:
+                return ToolResult(False, f"Clipboard unavailable: {e}")
+        return ToolResult(True, "Copied to clipboard.")
+
+    def tool_system_info(self) -> ToolResult:
+        try:
+            import psutil  # type: ignore
+        except ImportError:
+            return ToolResult(False, "psutil not installed; run install.bat "
+                              "again to enable the system card.")
+        try:
+            cpu = psutil.cpu_percent(interval=0.2)
+            ram = psutil.virtual_memory()
+            disk = psutil.disk_usage(str(Path.home().anchor or "/"))
+            lines = [f"CPU {cpu:.0f}%",
+                     f"RAM {ram.percent:.0f}% of {ram.total / 1e9:.0f} GB",
+                     f"Disk {disk.percent:.0f}% used, "
+                     f"{disk.free / 1e9:.0f} GB free"]
+            batt = psutil.sensors_battery() if hasattr(
+                psutil, "sensors_battery") else None
+            if batt is not None:
+                lines.append(f"Battery {batt.percent:.0f}%"
+                             + (" (charging)" if batt.power_plugged else ""))
+            return ToolResult(True, "\n".join(lines))
+        except Exception as e:
+            return ToolResult(False, f"System info failed: {e}")
 
     # -- destructive (approval-gated in call()) ---------------------------
     def tool_delete_file(self, path: str) -> ToolResult:
@@ -278,6 +371,31 @@ TOOL_SCHEMAS = [
                        "copied; user pastes it. Muse has no public API.",
         "parameters": {"type": "object", "properties": {
             "instruction": {"type": "string"}}, "required": ["instruction"]}}},
+
+    {"type": "function", "function": {
+        "name": "set_reminder",
+        "description": "Set a spoken reminder/timer in N minutes",
+        "parameters": {"type": "object", "properties": {
+            "minutes": {"type": "number"}, "text": {"type": "string"}},
+            "required": ["minutes", "text"]}}},
+    {"type": "function", "function": {
+        "name": "list_reminders", "description": "List pending reminders",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "cancel_reminder", "description": "Cancel a reminder by id",
+        "parameters": {"type": "object", "properties": {
+            "reminder_id": {"type": "string"}}, "required": ["reminder_id"]}}},
+    {"type": "function", "function": {
+        "name": "read_clipboard", "description": "Read clipboard text",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "copy_to_clipboard", "description": "Copy text to clipboard",
+        "parameters": {"type": "object", "properties": {
+            "text": {"type": "string"}}, "required": ["text"]}}},
+    {"type": "function", "function": {
+        "name": "system_info",
+        "description": "CPU, RAM, disk and battery card",
+        "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "delete_file", "description": "Delete a file (needs user approval)",
         "parameters": {"type": "object", "properties": {

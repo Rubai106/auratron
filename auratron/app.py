@@ -7,7 +7,10 @@ import time
 
 from .brain import Brain
 from .clap import ClapConfig, ClapDetector, ClapEvent
-from .config import Config
+from .config import ROOT, Config
+from .hotkey import HotkeyListener
+from .memory import MemoryStore
+from .reminders import ReminderStore
 from .speech import Speaker, record_until_silence, transcribe
 from .tools import PCTools
 from .wakeword import WakeWord
@@ -20,9 +23,18 @@ class Jarvis:
             ClapConfig(absolute_threshold=config.clap_threshold))
         self.wakeword = WakeWord(config.wake_word_model)
         self.speaker = Speaker(config)
+        self.reminders = ReminderStore(ROOT / "reminders.json")
         self.tools = PCTools(approve=self._approve,
-                             search_roots=config.search_roots)
-        self.brain = Brain(config, self.tools)
+                             search_roots=config.search_roots,
+                             reminders=self.reminders)
+        memory = (MemoryStore(ROOT / "memory.json", config.memory_turns)
+                  if config.memory_enabled else None)
+        self.brain = Brain(config, self.tools, memory=memory)
+        self.hotkey = (HotkeyListener(
+            config.hotkey,
+            lambda: threading.Thread(target=self.converse,
+                                     daemon=True).start())
+            if config.hotkey_enabled else None)
         self.hud = None            # set in run() once Qt exists
         self.awake = False
         self._busy = threading.Lock()
@@ -183,12 +195,28 @@ class Jarvis:
         tray.show()
 
         threading.Thread(target=self._mic_loop_safe, daemon=True).start()
+        threading.Thread(target=self._reminder_loop, daemon=True).start()
+        if self.hotkey is not None:
+            self.hotkey.start()
         if not self.config.groq_api_key:
             self._emit("sig_show", "Setup needed")
             self._emit_card("No Groq key",
                             "Set GROQ_API_KEY (free at console.groq.com) "
                             "and restart. See README.")
         return app.exec()
+
+    def _reminder_loop(self):
+        while True:
+            for r in self.reminders.due():
+                self._emit("sig_show", "Reminder")
+                self._emit_card("Reminder", r.text)
+                self.detector.set_speaking(True)
+                try:
+                    self.speaker.speak(
+                        f"Reminder, {self.config.owner_name}: {r.text}")
+                finally:
+                    self.detector.set_speaking(False)
+            time.sleep(5)
 
     def _mic_loop_safe(self):
         try:
